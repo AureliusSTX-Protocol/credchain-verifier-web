@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { query } from "../db/pool.js";
+import { hasDirectChainAccess } from "../stellar.js";
 
 export async function communityRoutes(app: FastifyInstance) {
   app.get("/communities", async (req, reply) => {
@@ -70,26 +71,21 @@ export async function communityRoutes(app: FastifyInstance) {
     const consistency = ((req.query as { consistency?: string }).consistency || "indexed");
 
     if (consistency === "chain") {
-      const { rpc as stellarRpc } = await import("@stellar/stellar-sdk");
-      const { config } = await import("../config.js");
-      const rpcServer = new stellarRpc.Server(config.rpcUrl);
       try {
-        const result = await rpcServer.queryContract<{
-          role: { role: string; expires_at: number | null; revoked: boolean; updated_at: number } | null;
-        }>(config.contractId, "get_role", { member: wallet, community_id: communityId });
-        const hasAccess = result.isReadCall && result.result !== null && !result.result.role.revoked;
-        return {
+        const hasAccess = await hasDirectChainAccess(wallet, communityId);
+        return reply.send({
           communityId,
           wallet,
-          hasAccess: false,
+          hasAccess,
           role: null,
           expiresAt: null,
           revoked: false,
           source: "chain",
           checkedAt: new Date().toISOString(),
-        };
-      } catch {
-        /* fall through to indexed */
+        });
+      } catch (error) {
+        reply.code(502);
+        return { error: error instanceof Error ? error.message : "Chain verification failed" };
       }
     }
 

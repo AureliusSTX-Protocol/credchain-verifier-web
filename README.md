@@ -1,59 +1,105 @@
 # StellarPass API
 
-REST API and event indexer for StellarPass — wallet-native community access control.
+The API is StellarPass’s indexed read layer and integration boundary.
 
-## Architecture
+It has two runtime responsibilities:
 
-Two independently runnable processes:
+1. **API server**: serves communities, membership projections, activity events, access checks, wallet-authenticated metadata, and the Discord verification mock.
+2. **Indexer worker**: polls Soroban RPC events, persists a resumable checkpoint, stores raw events, and updates PostgreSQL projections.
 
-- **API server** — Fastify HTTP server serving community data, access verification, events, and webhook endpoints.
-- **Indexer worker** — Polls Soroban RPC events, stores normalized events, and updates read models.
+The API does not grant or revoke roles. Those mutations happen in the [`stellarpass-contracts`](https://github.com/StellarPass/stellarpass-contracts) contract through wallet-signed transactions. This repository only indexes the results and owns off-chain display metadata.
 
-## Quick Start
+## Project Data Flow
+
+```text
+Soroban contract
+      |
+      | contract events
+      v
+indexer worker -> PostgreSQL read model -> API server
+                                      |
+                                      v
+                       stellarpass-app / SDK / integrations
+```
+
+For security-sensitive checks, the API can perform a direct chain read. Normal product screens use indexed data and receive the indexed ledger for freshness context.
+
+## What This Repo Owns
+
+- Indexed communities and current membership projections.
+- Immutable contract event history.
+- Indexer checkpoints and replay/backfill behavior.
+- Community display metadata such as descriptions, images, and external links.
+- Wallet challenge/session records for metadata editing.
+- Discord-style webhook verification logs.
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/health` | API, database, contract, and indexer health |
+| `GET` | `/communities` | Cursor-paginated community discovery |
+| `GET` | `/communities/:id` | Community details and metadata |
+| `GET` | `/communities/:id/members/:wallet/access` | Indexed or direct-chain access check |
+| `GET` | `/events` | Filtered contract activity |
+| `POST` | `/webhooks/discord/verify` | Chain-only verification mock |
+| `POST` | `/auth/challenge` | Start wallet metadata-auth flow |
+| `POST` | `/auth/verify` | Create an authenticated session |
+| `PATCH` | `/communities/:id/metadata` | Update metadata as the community admin |
+
+`consistency=indexed` is the default for the access endpoint. Use `consistency=chain` when the result controls a protected action.
+
+## Local Development
+
+Prerequisites: Node.js 22+, Docker, and PostgreSQL through the included Compose file.
 
 ```bash
 npm install
 cp .env.example .env
-# Set DATABASE_URL and STELLAR_CONTRACT_ID in .env
+# Set STELLAR_CONTRACT_ID and review the other values.
 
 docker compose up -d db
-npm run migrate
+npm run migrate:dev
 npm run dev
 ```
 
-## Endpoints
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/health` | API and indexer health |
-| GET | `/communities` | List communities (cursor paginated) |
-| GET | `/communities/:id` | Get community details |
-| GET | `/communities/:id/members/:wallet/access` | Check access (indexed or chain) |
-| GET | `/events` | List contract events |
-| POST | `/webhooks/discord/verify` | Discord webhook verification (chain-only) |
-| POST | `/auth/challenge` | Request wallet auth challenge |
-| POST | `/auth/verify` | Verify challenge and create session |
-| PATCH | `/communities/:id/metadata` | Update community metadata (authenticated) |
-
-## Database
-
-PostgreSQL is required. Run migrations with:
+Run the indexer separately in another terminal:
 
 ```bash
-npm run migrate        # Apply schema
-npm run migrate:dev    # Apply + seed test data
+npm run indexer
 ```
 
-## Indexer
+Useful commands:
 
 ```bash
-npm run indexer            # Start polling
-npm run indexer:replay     # Replay from configured start ledger
+npm run typecheck
+npm run build
+npm test
+npm run migrate
+npm run indexer:replay
 ```
 
-## Environment
+## Configuration
 
-See `.env.example` for all configuration.
+| Variable | Purpose |
+|---|---|
+| `STELLAR_NETWORK` | `testnet`, `mainnet`, or local environment label |
+| `STELLAR_RPC_URL` | Soroban RPC endpoint |
+| `STELLAR_CONTRACT_ID` | Contract deployment to index |
+| `STELLAR_READ_SOURCE_ACCOUNT` | Funded public account used for direct read simulations |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `INDEXER_START_LEDGER` | Initial/replay ledger checkpoint |
+| `DISCORD_WEBHOOK_SECRET` | Shared secret for webhook mock |
+
+See `.env.example` for the complete configuration.
+
+## Related Repositories
+
+- [`stellarpass-contracts`](https://github.com/StellarPass/stellarpass-contracts): emits the events indexed here.
+- [`stellarpass-sdk`](https://github.com/StellarPass/stellarpass-sdk): typed client for these endpoints.
+- [`stellarpass-app`](https://github.com/StellarPass/stellarpass-app): consumes API data for product screens.
+- [`stellarpass-devops`](https://github.com/StellarPass/stellarpass-devops): local Compose, deployment scripts, and runbooks.
+- [`stellarpass-docs`](https://github.com/StellarPass/stellarpass-docs): API contract and architecture reference.
 
 ## License
 

@@ -12,6 +12,7 @@ export const config = {
   network,
   rpcUrl: requireEnv("STELLAR_RPC_URL"),
   contractId: requireEnv("STELLAR_CONTRACT_ID"),
+  readSourceAccount: process.env.STELLAR_READ_SOURCE_ACCOUNT || "",
   databaseUrl: requireEnv("DATABASE_URL"),
   port: parseInt(process.env.API_PORT || "3001", 10),
   host: process.env.API_HOST || "0.0.0.0",

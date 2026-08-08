@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { query } from "../db/pool.js";
 import { config } from "../config.js";
+import { hasDirectChainAccess } from "../stellar.js";
 
 export async function webhookRoutes(app: FastifyInstance) {
   app.post("/webhooks/discord/verify", async (req, reply) => {
@@ -17,16 +18,8 @@ export async function webhookRoutes(app: FastifyInstance) {
       return { error: "wallet and community_id required" };
     }
 
-    const { rpc: stellarRpc } = await import("@stellar/stellar-sdk");
-    const rpcServer = new stellarRpc.Server(config.rpcUrl);
-
     try {
-      const result = await rpcServer.queryContract<boolean>(
-        config.contractId,
-        "has_access",
-        { member: body.wallet, community_id: body.community_id },
-      );
-      const hasAccess = result.isReadCall && result.result === true;
+      const hasAccess = await hasDirectChainAccess(body.wallet, body.community_id);
 
       await query(
         `INSERT INTO webhook_verification_logs (community_id, wallet, guild_id, has_access, verification_source)
